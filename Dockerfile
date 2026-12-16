@@ -42,7 +42,16 @@ COPY public ./public
 COPY artisan ./
 COPY .env.example ./
 
-RUN composer dump-autoload --optimize --classmap-authoritative --no-dev --no-interaction
+# package:discover (post-autoload-dump) needs Laravel cache/view paths + a .env file.
+RUN cp .env.example .env \
+    && mkdir -p \
+        bootstrap/cache \
+        storage/app/public \
+        storage/framework/cache/data \
+        storage/framework/sessions \
+        storage/framework/views \
+        storage/logs \
+    && composer dump-autoload --optimize --classmap-authoritative --no-dev --no-interaction
 
 ############################################
 # Frontend assets
