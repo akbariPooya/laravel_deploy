@@ -1,0 +1,95 @@
+# Development overrides (bind-mount source, publish DB/Redis, Vite optional)
+#
+#   docker compose -f laravel_deploy/docker-compose.yml -f laravel_deploy/docker-compose.dev.yml --env-file laravel_deploy/.env up -d --build
+#
+# Vite on host (recommended): npm run dev
+# Or: --profile frontend
+
+services:
+  app:
+    build:
+      context: ..
+      dockerfile: ${DEPLOY_DIR:-laravel_deploy}/Dockerfile
+      target: development
+      args:
+        DEPLOY_DIR: ${DEPLOY_DIR:-laravel_deploy}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+        PHP_EXT_JOBS: ${PHP_EXT_JOBS:-2}
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:dev
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_HOST: db
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes: !override
+      - ../:/var/www
+      - ./php/www.conf:/usr/local/etc/php-fpm.d/zz-www.conf:ro
+      - ./php/php.dev.ini:/usr/local/etc/php/conf.d/zz-app.ini:ro
+      - ./php/opcache.dev.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+      - composer_cache:/tmp/cache
+
+  horizon:
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:dev
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_HOST: db
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes: !override
+      - ../:/var/www
+
+  scheduler:
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:dev
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    environment:
+      APP_ENV: local
+      APP_DEBUG: "true"
+      DB_HOST: db
+      REDIS_HOST: redis
+      REDIS_PASSWORD: ${REDIS_PASSWORD}
+    volumes: !override
+      - ../:/var/www
+
+  nginx:
+    image: nginx:1.27-alpine
+    build: !reset
+    ports: !override
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:80"
+    volumes: !override
+      - ../:/var/www:ro
+      - ./nginx/00-logging.conf:/etc/nginx/conf.d/00-logging.conf:ro
+      - ./nginx/app-locations.inc:/etc/nginx/app-locations.inc:ro
+      - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+    healthcheck: !reset
+
+  db:
+    ports:
+      - "${DB_PUBLISH_PORT:-3306}:3306"
+    volumes: !override
+      - dbdata:/var/lib/mysql
+      - ./mysql/my.dev.cnf:/etc/mysql/conf.d/zz-app.cnf:ro
+
+  redis:
+    ports:
+      - "${REDIS_PUBLISH_PORT:-6379}:6379"
+
+  vite:
+    profiles: ["frontend"]
+    image: node:20-alpine
+    working_dir: /var/www
+    command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
+    ports:
+      - "${VITE_PORT:-5173}:5173"
+    volumes:
+      - ../:/var/www
+      - vite_node_modules:/var/www/node_modules
+    networks:
+      - frontend
+
+volumes:
+  composer_cache:
+  vite_node_modules:

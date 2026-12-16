@@ -1,0 +1,229 @@
+# Production stack (modular: copy this laravel_deploy/ folder into any Laravel project)
+#
+#   cp laravel_deploy/.env.example laravel_deploy/.env
+#   docker compose -f laravel_deploy/docker-compose.yml --env-file laravel_deploy/.env up -d --build
+#
+# Paths are relative to this file (laravel_deploy/).
+# Put a TLS-terminating reverse proxy in front (recommended). Bind nginx to loopback:
+#   HTTP_BIND=127.0.0.1
+
+name: ${COMPOSE_PROJECT_NAME:-laravel}
+
+x-app-env: &app-env
+  APP_ENV: production
+  APP_DEBUG: "false"
+  DB_HOST: db
+  REDIS_HOST: redis
+  REDIS_PASSWORD: ${REDIS_PASSWORD}
+
+x-security: &security
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  app:
+    <<: *security
+    build:
+      context: ..
+      dockerfile: ${DEPLOY_DIR:-laravel_deploy}/Dockerfile
+      target: production
+      args:
+        DEPLOY_DIR: ${DEPLOY_DIR:-laravel_deploy}
+        APP_UID: ${APP_UID:-1000}
+        APP_GID: ${APP_GID:-1000}
+        PHP_EXT_JOBS: ${PHP_EXT_JOBS:-2}
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:${APP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    working_dir: /var/www
+    env_file:
+      - path: ../.env
+        required: false
+      - .env
+    environment:
+      <<: *app-env
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    volumes:
+      - app_storage:/var/www/storage
+      - app_bootstrap_cache:/var/www/bootstrap/cache
+    networks:
+      - frontend
+      - backend
+    expose:
+      - "9000"
+
+  horizon:
+    <<: *security
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:${APP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    working_dir: /var/www
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    cap_drop:
+      - ALL
+    env_file:
+      - path: ../.env
+        required: false
+      - .env
+    environment:
+      <<: *app-env
+    entrypoint: ["php", "artisan", "horizon"]
+    command: []
+    stop_grace_period: 60s
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_started
+    volumes:
+      - app_storage:/var/www/storage
+      - app_bootstrap_cache:/var/www/bootstrap/cache
+    networks:
+      - backend
+
+  scheduler:
+    <<: *security
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-app:${APP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    working_dir: /var/www
+    user: "${APP_UID:-1000}:${APP_GID:-1000}"
+    cap_drop:
+      - ALL
+    env_file:
+      - path: ../.env
+        required: false
+      - .env
+    environment:
+      <<: *app-env
+    entrypoint: ["php", "artisan", "schedule:work"]
+    command: []
+    depends_on:
+      db:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+      app:
+        condition: service_started
+    volumes:
+      - app_storage:/var/www/storage
+      - app_bootstrap_cache:/var/www/bootstrap/cache
+    networks:
+      - backend
+
+  nginx:
+    <<: *security
+    build:
+      context: ..
+      dockerfile: ${DEPLOY_DIR:-laravel_deploy}/Dockerfile
+      target: nginx_production
+      args:
+        DEPLOY_DIR: ${DEPLOY_DIR:-laravel_deploy}
+    image: ${COMPOSE_PROJECT_NAME:-laravel}-nginx:${APP_IMAGE_TAG:-latest}
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - SETGID
+      - SETUID
+      - NET_BIND_SERVICE
+    ports:
+      - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+    depends_on:
+      app:
+        condition: service_started
+    volumes:
+      - app_storage:/var/www/storage:ro
+    networks:
+      - frontend
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q --spider http://127.0.0.1/ || exit 1"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  db:
+    <<: *security
+    image: mysql:8.4.0
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETGID
+      - SETUID
+    environment:
+      MYSQL_DATABASE: ${DB_DATABASE}
+      MYSQL_USER: ${DB_USERNAME}
+      MYSQL_PASSWORD: ${DB_PASSWORD}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "mysqladmin ping -h 127.0.0.1 -u root -p$${MYSQL_ROOT_PASSWORD} --silent",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 30s
+    volumes:
+      - dbdata:/var/lib/mysql
+      - ./mysql/my.cnf:/etc/mysql/conf.d/zz-app.cnf:ro
+    networks:
+      - backend
+
+  redis:
+    <<: *security
+    image: redis:7-alpine
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    read_only: true
+    tmpfs:
+      - /tmp
+    # Production requires a non-empty REDIS_PASSWORD (see laravel_deploy/.env).
+    command:
+      [
+        "redis-server",
+        "--appendonly",
+        "yes",
+        "--requirepass",
+        "${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}",
+      ]
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}
+    healthcheck:
+      test:
+        [
+          "CMD-SHELL",
+          "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep PONG",
+        ]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+    volumes:
+      - redisdata:/data
+    networks:
+      - backend
+
+networks:
+  # nginx ↔ app (FPM). DB/Redis are not on this network.
+  frontend:
+    driver: bridge
+  # app / horizon / scheduler ↔ db / redis
+  backend:
+    driver: bridge
+
+volumes:
+  dbdata:
+  redisdata:
+  app_storage:
+  app_bootstrap_cache:
