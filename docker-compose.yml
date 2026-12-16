@@ -186,13 +186,12 @@ services:
     restart: unless-stopped
     cap_drop:
       - ALL
-    read_only: true
-    tmpfs:
-      - /tmp
     # Production requires a non-empty REDIS_PASSWORD (see laravel_deploy/.env).
     command:
       [
         "redis-server",
+        "--dir",
+        "/data",
         "--appendonly",
         "yes",
         "--requirepass",
@@ -204,11 +203,12 @@ services:
       test:
         [
           "CMD-SHELL",
-          "REDISCLI_AUTH=\"$$REDIS_PASSWORD\" redis-cli ping | grep PONG",
+          "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG",
         ]
-      interval: 10s
-      timeout: 5s
-      retries: 10
+      interval: 5s
+      timeout: 3s
+      retries: 12
+      start_period: 10s
     volumes:
       - redisdata:/data
     networks:
