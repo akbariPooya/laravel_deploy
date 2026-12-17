@@ -12,6 +12,7 @@ name: ${COMPOSE_PROJECT_NAME:-laravel}
 x-app-env: &app-env
   APP_ENV: production
   APP_DEBUG: "false"
+  APP_KEY: ${APP_KEY:?Set APP_KEY in project root .env (run: php artisan key:generate)}
   DB_HOST: db
   REDIS_HOST: redis
   REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -36,9 +37,9 @@ services:
     restart: unless-stopped
     working_dir: /var/www
     env_file:
+      - .env
       - path: ../.env
         required: false
-      - .env
     environment:
       <<: *app-env
     depends_on:
@@ -47,8 +48,8 @@ services:
       redis:
         condition: service_healthy
     volumes:
+      # Do NOT mount bootstrap/cache — an empty volume hides packages.php from the image.
       - app_storage:/var/www/storage
-      - app_bootstrap_cache:/var/www/bootstrap/cache
     networks:
       - frontend
       - backend
@@ -64,9 +65,9 @@ services:
     cap_drop:
       - ALL
     env_file:
+      - .env
       - path: ../.env
         required: false
-      - .env
     environment:
       <<: *app-env
     entrypoint: ["php", "artisan", "horizon"]
@@ -81,7 +82,6 @@ services:
         condition: service_started
     volumes:
       - app_storage:/var/www/storage
-      - app_bootstrap_cache:/var/www/bootstrap/cache
     networks:
       - backend
 
@@ -94,9 +94,9 @@ services:
     cap_drop:
       - ALL
     env_file:
+      - .env
       - path: ../.env
         required: false
-      - .env
     environment:
       <<: *app-env
     entrypoint: ["php", "artisan", "schedule:work"]
@@ -110,7 +110,6 @@ services:
         condition: service_started
     volumes:
       - app_storage:/var/www/storage
-      - app_bootstrap_cache:/var/www/bootstrap/cache
     networks:
       - backend
 
@@ -181,24 +180,17 @@ services:
       - backend
 
   redis:
-    <<: *security
     image: redis:7-alpine
     restart: unless-stopped
-    cap_drop:
-      - ALL
-    # Production requires a non-empty REDIS_PASSWORD (see laravel_deploy/.env).
-    command:
-      [
-        "redis-server",
-        "--dir",
-        "/data",
-        "--appendonly",
-        "yes",
-        "--requirepass",
-        "${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}",
-      ]
+    # Password comes only from env (same value for server + healthcheck).
     environment:
       REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}
+    command:
+      [
+        "sh",
+        "-c",
+        "exec redis-server --dir /data --appendonly yes --requirepass \"$$REDIS_PASSWORD\"",
+      ]
     healthcheck:
       test:
         [
@@ -206,9 +198,9 @@ services:
           "redis-cli -a \"$$REDIS_PASSWORD\" --no-auth-warning ping | grep -q PONG",
         ]
       interval: 5s
-      timeout: 3s
+      timeout: 5s
       retries: 12
-      start_period: 10s
+      start_period: 15s
     volumes:
       - redisdata:/data
     networks:
@@ -226,4 +218,3 @@ volumes:
   dbdata:
   redisdata:
   app_storage:
-  app_bootstrap_cache:

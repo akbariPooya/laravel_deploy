@@ -118,12 +118,23 @@ require_ssl_env() {
   fi
 }
 
+# Compose --env-file list: project root .env (APP_KEY, …) then module .env (ports, DB_*).
+compose_env_files() {
+  local -a out=()
+  if [[ -f "${PROJECT_ROOT}/.env" ]]; then
+    out+=(--env-file "${PROJECT_ROOT}/.env")
+  fi
+  out+=(--env-file "${ENV_FILE}")
+  printf '%s\n' "${out[@]}"
+}
+
 # Compose with the right override files for the active stack.
 # Usage: dc <compose args...>
 dc() {
   local -a files=(
     -f "${DOCKER_DIR}/docker-compose.yml"
   )
+  local -a env_files=()
 
   if [[ "${STACK_ENV}" == "dev" ]]; then
     files+=(-f "${DOCKER_DIR}/docker-compose.dev.yml")
@@ -137,14 +148,17 @@ dc() {
     files+=(-f "${DOCKER_DIR}/docker-compose.ssl.yml")
   fi
 
-  docker compose "${files[@]}" --env-file "${ENV_FILE}" "$@"
+  mapfile -t env_files < <(compose_env_files)
+  docker compose "${files[@]}" "${env_files[@]}" "$@"
 }
 
 # Production-only compose (backup/restore; project name still comes from env-file).
 compose() {
+  local -a env_files=()
+  mapfile -t env_files < <(compose_env_files)
   docker compose \
     -f "${DOCKER_DIR}/docker-compose.yml" \
-    --env-file "${ENV_FILE}" \
+    "${env_files[@]}" \
     "$@"
 }
 

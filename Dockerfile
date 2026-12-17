@@ -42,7 +42,8 @@ COPY public ./public
 COPY artisan ./
 COPY .env.example ./
 
-# package:discover (post-autoload-dump) needs Laravel cache/view paths + a .env file.
+# package:discover needs cache dirs + a temporary .env; remove .env afterwards so
+# runtime uses only real environment variables from Compose (not an empty baked APP_KEY).
 RUN cp .env.example .env \
     && mkdir -p \
         bootstrap/cache \
@@ -51,7 +52,8 @@ RUN cp .env.example .env \
         storage/framework/sessions \
         storage/framework/views \
         storage/logs \
-    && composer dump-autoload --optimize --classmap-authoritative --no-dev --no-interaction
+    && composer dump-autoload --optimize --classmap-authoritative --no-dev --no-interaction \
+    && rm -f .env
 
 ############################################
 # Frontend assets
