@@ -12,7 +12,7 @@ name: ${COMPOSE_PROJECT_NAME:-laravel}
 x-app-env: &app-env
   APP_ENV: production
   APP_DEBUG: "false"
-  APP_KEY: ${APP_KEY:?Set APP_KEY in project root .env (run: php artisan key:generate)}
+  APP_KEY: "${APP_KEY:?Set APP_KEY in project root .env}"
   DB_HOST: db
   REDIS_HOST: redis
   REDIS_PASSWORD: ${REDIS_PASSWORD}
@@ -184,7 +184,7 @@ services:
     restart: unless-stopped
     # Password comes only from env (same value for server + healthcheck).
     environment:
-      REDIS_PASSWORD: ${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}
+      REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}"
     command:
       [
         "sh",
