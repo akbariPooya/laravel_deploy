@@ -144,6 +144,9 @@ COPY ${DEPLOY_DIR}/php/opcache.prod.ini /usr/local/etc/php/conf.d/zz-opcache.ini
 COPY ${DEPLOY_DIR}/entrypoint.sh /usr/local/bin/app-entrypoint
 RUN chmod +x /usr/local/bin/app-entrypoint
 
+# Needed for `php artisan about` and occasional ops; not used at request time.
+COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
+
 COPY --from=vendor --chown=app:app /app /var/www
 COPY --from=frontend --chown=app:app /app/public/build /var/www/public/build
 
