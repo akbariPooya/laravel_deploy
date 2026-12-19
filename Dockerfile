@@ -1,14 +1,12 @@
 # syntax=docker/dockerfile:1.7
 
-ARG PHP_IMAGE=php:8.3.36-fpm-alpine
+ARG PHP_IMAGE=serversideup/php:8.3-fpm-alpine
 ARG COMPOSER_IMAGE=composer:2
 ARG NODE_IMAGE=node:20-alpine
 ARG APP_UID=1000
 ARG APP_GID=1000
 # Folder name of this module under the project root (docker → laravel_deploy, etc.)
 ARG DEPLOY_DIR=laravel_deploy
-# Keep low on small VPS to avoid OOM / SSH drops during build
-ARG PHP_EXT_JOBS=2
 
 ############################################
 # Composer dependencies (cached layer)
@@ -78,49 +76,15 @@ COPY public ./public
 RUN npm run build
 
 ############################################
-# PHP base with extensions (shared)
+# PHP base (Fast pre-built image)
 ############################################
 FROM ${PHP_IMAGE} AS php_base
 
 ARG APP_UID
 ARG APP_GID
 ARG DEPLOY_DIR=laravel_deploy
-ARG PHP_EXT_JOBS=2
 
-RUN apk add --no-cache \
-        icu-libs \
-        libjpeg-turbo \
-        libpng \
-        libwebp \
-        freetype \
-        libzip \
-        oniguruma \
-        linux-headers \
-    && apk add --no-cache --virtual .build-deps \
-        $PHPIZE_DEPS \
-        icu-dev \
-        libjpeg-turbo-dev \
-        libpng-dev \
-        libwebp-dev \
-        freetype-dev \
-        libzip-dev \
-        oniguruma-dev \
-    && docker-php-ext-configure gd --with-freetype --with-jpeg --with-webp \
-    && docker-php-ext-install -j"${PHP_EXT_JOBS}" \
-        pdo_mysql \
-        mbstring \
-        exif \
-        pcntl \
-        bcmath \
-        gd \
-        sockets \
-        intl \
-        zip \
-        opcache \
-    && pecl install redis \
-    && docker-php-ext-enable redis \
-    && apk del .build-deps \
-    && rm -rf /tmp/pear /var/cache/apk/*
+USER root
 
 RUN addgroup -g "${APP_GID}" -S app \
     && adduser -u "${APP_UID}" -S app -G app -h /var/www -s /sbin/nologin
@@ -143,9 +107,6 @@ ENV APP_ENV=production \
 COPY ${DEPLOY_DIR}/php/opcache.prod.ini /usr/local/etc/php/conf.d/zz-opcache.ini
 COPY ${DEPLOY_DIR}/entrypoint.sh /usr/local/bin/app-entrypoint
 RUN chmod +x /usr/local/bin/app-entrypoint
-
-# Needed for `php artisan about` and occasional ops; not used at request time.
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 COPY --from=vendor --chown=app:app /app /var/www
 COPY --from=frontend --chown=app:app /app/public/build /var/www/public/build
@@ -195,10 +156,10 @@ FROM php_base AS development
 
 ARG DEPLOY_DIR=laravel_deploy
 
+USER root
+
 ENV APP_ENV=local \
     APP_DEBUG=true
-
-COPY --from=composer:2 /usr/bin/composer /usr/bin/composer
 
 RUN apk add --no-cache \
         bash \
