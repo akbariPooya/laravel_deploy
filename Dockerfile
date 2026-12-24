@@ -38,6 +38,7 @@ COPY routes ./routes
 COPY resources ./resources
 COPY public ./public
 COPY artisan ./
+#COPY .env.production.example ./
 COPY .env.example ./
 
 # package:discover needs cache dirs + a temporary .env; remove .env afterwards so
