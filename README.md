@@ -61,7 +61,8 @@ laravel_deploy/
 ├── docker-compose.yml           # production (سخت‌سازی‌شده)
 ├── docker-compose.dev.yml       # override توسعه
 ├── docker-compose.ssl.yml       # override اختیاری SSL
-├── entrypoint.sh                # آماده‌سازی storage در app (prod)
+├── entrypoint.sh                # آماده‌سازی storage و `.env` در app (prod)
+├── generate-image-env.php       # نوشتن APP_KEY داخل image هنگام بیلد
 ├── README.md
 │
 ├── php/
@@ -214,7 +215,7 @@ make up ENV=prod
 
 1. رمزهای قوی یکتا برای `DB_PASSWORD`، `DB_ROOT_PASSWORD`، `REDIS_PASSWORD`
 2. همان مقادیر در `.env` لاراول (`DB_HOST=db`، `REDIS_HOST=redis`، `REDIS_PASSWORD=...`)
-3. `APP_KEY` معتبر، `APP_DEBUG=false`، `APP_ENV=production`
+3. `APP_DEBUG=false`، `APP_ENV=production` — `APP_KEY` هنگام بیلد image پروداکشن داخل `/var/www/.env` نوشته می‌شود
 4. در صورت SSL داخلی: `APP_URL=https://your-domain`
 5. فقط `docker-compose.yml` (و در صورت نیاز `docker-compose.ssl.yml`) — **بدون** dev override
 6. ترجیحاً پشت reverse proxy: `HTTP_BIND=127.0.0.1`
@@ -319,7 +320,8 @@ HTTP_PORT=80
 ## 7. متغیرهای محیطی
 
 منبع اصلی infra: **`laravel_deploy/.env`** (از `.env.example` کپی شود).  
-اسرار اپ لاراول: **`.env` ریشهٔ پروژه** (اختیاری لود می‌شود؛ `laravel_deploy/.env` روی آن override می‌کند).
+اسرار اپ لاراول: **`.env` ریشهٔ پروژه** (اختیاری لود می‌شود؛ `laravel_deploy/.env` روی آن override می‌کند).  
+`APP_KEY` پروداکشن در بیلد image ساخته و داخل فایل `.env` همان image ذخیره می‌شود. اگر در `.env` ریشه مقدار غیرخالی باشد، همان مقدار runtime اولویت دارد.
 
 ### پروژه و image
 
@@ -470,7 +472,7 @@ Multi-stage:
 
 | Stage | نقش |
 |---|---|
-| `vendor` | `composer install --no-dev` + dump-autoload (با cache) |
+| `vendor` | ساخت `.env` با `APP_KEY` + `composer install --no-dev` + dump-autoload (با cache) |
 | `frontend` | `npm ci` + `npm run build` (با cache) |
 | `php_base` | اکستنشن‌ها + کاربر `app` |
 | `production` | کد + assets + opcache prod + entrypoint |

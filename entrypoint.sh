@@ -9,19 +9,55 @@ mkdir -p \
   /var/www/storage/logs \
   /var/www/bootstrap/cache
 
-chown -R app:app /var/www/storage /var/www/bootstrap/cache
-chmod -R ug+rwx /var/www/storage /var/www/bootstrap/cache
+if [ "$(id -u)" -eq 0 ]; then
+  chown -R app:app /var/www/storage /var/www/bootstrap/cache
+  chmod -R ug+rwx /var/www/storage /var/www/bootstrap/cache
+fi
 
-# Runtime must get APP_KEY from Compose env (not a baked empty image .env).
-if [ -z "${APP_KEY}" ]; then
-  echo "ERROR: APP_KEY is empty inside the container." >&2
-  echo "Set APP_KEY in the project root .env (../.env), then recreate containers." >&2
-  echo "  php artisan key:generate --show" >&2
+# Read KEY=value from a dotenv file (last match wins).
+read_dotenv_value() {
+  key="$1"
+  file="$2"
+  line=""
+  value=""
+
+  [ -f "$file" ] || return 0
+
+  line="$(grep -E "^[[:space:]]*${key}=" "$file" | tail -n 1 || true)"
+  [ -n "$line" ] || return 0
+
+  value="${line#*=}"
+  value="$(printf '%s' "$value" | tr -d '\r')"
+
+  case "$value" in
+    \"*\")
+      value="${value#\"}"
+      value="${value%\"}"
+      ;;
+    \'*\')
+      value="${value#\'}"
+      value="${value%\'}"
+      ;;
+  esac
+
+  printf '%s' "$value"
+}
+
+# Prefer a non-empty runtime override, otherwise use the APP_KEY baked into the image.
+if [ -z "${APP_KEY:-}" ]; then
+  APP_KEY="$(read_dotenv_value APP_KEY /var/www/.env)"
+fi
+
+if [ -z "${APP_KEY:-}" ]; then
+  echo "ERROR: APP_KEY is missing from the image .env." >&2
+  echo "Rebuild the production image so APP_KEY is generated at build time." >&2
   exit 1
 fi
 
+export APP_KEY
+
 # Build a runtime .env from container environment for artisan/debug.
-# Do not bake secrets into the image; this file is created on each start.
+# APP_KEY comes from the image unless Compose/host env provides a non-empty override.
 umask 077
 {
   echo "APP_NAME=${APP_NAME:-Laravel}"
@@ -47,7 +83,10 @@ umask 077
   echo "LOG_CHANNEL=${LOG_CHANNEL:-stack}"
   echo "LOG_LEVEL=${LOG_LEVEL:-error}"
 } > /var/www/.env
-chown app:app /var/www/.env
+
+if [ "$(id -u)" -eq 0 ]; then
+  chown app:app /var/www/.env
+fi
 chmod 600 /var/www/.env
 
 # Named storage volume starts empty; ensure package discovery cache exists.

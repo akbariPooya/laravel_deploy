@@ -12,7 +12,6 @@ name: ${COMPOSE_PROJECT_NAME:-laravel}
 x-app-env: &app-env
   APP_ENV: production
   APP_DEBUG: "false"
-  APP_KEY: "${APP_KEY:?Set APP_KEY in project root .env}"
   DB_CONNECTION: mysql
   DB_HOST: db
   DB_PORT: "${DB_PORT:-3306}"
@@ -76,8 +75,7 @@ services:
       - .env
     environment:
       <<: *app-env
-    entrypoint: ["php", "artisan", "horizon"]
-    command: []
+    command: ["php", "artisan", "horizon"]
     stop_grace_period: 60s
     depends_on:
       db:
@@ -105,8 +103,7 @@ services:
       - .env
     environment:
       <<: *app-env
-    entrypoint: ["php", "artisan", "schedule:work"]
-    command: []
+    command: ["php", "artisan", "schedule:work"]
     depends_on:
       db:
         condition: service_healthy

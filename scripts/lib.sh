@@ -118,7 +118,7 @@ require_ssl_env() {
   fi
 }
 
-# Compose --env-file list: project root .env (APP_KEY, …) then module .env (ports, DB_*).
+# Compose --env-file list: project root .env (optional APP_KEY override, …) then module .env (ports, DB_*).
 compose_env_files() {
   local -a out=()
   if [[ -f "${PROJECT_ROOT}/.env" ]]; then

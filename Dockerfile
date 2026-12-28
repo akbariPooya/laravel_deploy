@@ -13,7 +13,15 @@ ARG DEPLOY_DIR=laravel_deploy
 ############################################
 FROM ${COMPOSER_IMAGE} AS vendor
 
+ARG DEPLOY_DIR=laravel_deploy
+
 WORKDIR /app
+
+# Bake APP_KEY before COPY . so later source/composer layers keep the same key.
+COPY ${DEPLOY_DIR}/generate-image-env.php /tmp/generate-image-env.php
+COPY .env.example ./.env.example
+RUN php /tmp/generate-image-env.php \
+    && rm -f /tmp/generate-image-env.php
 
 COPY composer.json composer.lock ./
 
@@ -41,10 +49,8 @@ COPY . ./
 # COPY artisan ./
 # COPY .env.example ./
 
-# package:discover needs cache dirs + a temporary .env; remove .env afterwards so
-# runtime uses only real environment variables from Compose (not an empty baked APP_KEY).
-RUN cp .env.example .env \
-    && mkdir -p \
+# Host .env is dockerignored, so the baked file with APP_KEY stays in the image.
+RUN mkdir -p \
         bootstrap/cache \
         storage/app/public \
         storage/framework/cache/data \
@@ -52,7 +58,8 @@ RUN cp .env.example .env \
         storage/framework/views \
         storage/logs \
     && composer dump-autoload --optimize --classmap-authoritative --no-dev --no-interaction \
-    && rm -f .env
+    && test -f .env \
+    && grep -Eq '^APP_KEY=base64:.+' .env
 
 ############################################
 # Frontend assets
@@ -120,7 +127,11 @@ RUN mkdir -p \
         storage/logs \
         bootstrap/cache \
     && chown -R app:app storage bootstrap/cache \
-    && chmod -R ug+rwx storage bootstrap/cache
+    && chmod -R ug+rwx storage bootstrap/cache \
+    && test -f /var/www/.env \
+    && grep -Eq '^APP_KEY=base64:.+' /var/www/.env \
+    && chown app:app /var/www/.env \
+    && chmod 600 /var/www/.env
 
 # FPM master stays root; pool workers run as `app` (www.conf).
 # Named volumes for storage are chown'ed in entrypoint on boot.
