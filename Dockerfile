@@ -31,16 +31,17 @@ RUN --mount=type=cache,target=/tmp/cache \
         --prefer-dist \
         --ignore-platform-reqs
 
-COPY app ./app
-COPY bootstrap ./bootstrap
-COPY config ./config
-COPY database ./database
-COPY lang ./lang
-COPY routes ./routes
-COPY resources ./resources
-COPY public ./public
-COPY artisan ./
-COPY .env.example ./
+COPY . ./
+# COPY app ./app
+# COPY bootstrap ./bootstrap
+# COPY config ./config
+# COPY database ./database
+# COPY lang ./lang
+# COPY routes ./routes
+# COPY resources ./resources
+# COPY public ./public
+# COPY artisan ./
+# COPY .env.example ./
 
 # package:discover needs cache dirs + a temporary .env; remove .env afterwards so
 # runtime uses only real environment variables from Compose (not an empty baked APP_KEY).

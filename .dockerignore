@@ -6,7 +6,12 @@
 .idea
 .vscode
 .claude
+.cursor
 .phpstorm.meta.php
+
+.gitignore
+.gitattributes
+
 
 node_modules
 vendor
@@ -45,3 +50,5 @@ laravel_deploy/scripts
 **/*.md
 tests
 .editorconfig
+
+README.md
