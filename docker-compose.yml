@@ -25,6 +25,12 @@ name: ${COMPOSE_PROJECT_NAME:-laravel}
 x-app-env: &app-env
   APP_ENV: production
   APP_DEBUG: "false"
+  APP_URL: "${APP_URL:-http://localhost}"
+  # Do not inherit URL_SCHEMA from the Laravel root .env. Production examples
+  # often set https, but `make up ENV=prod` serves plain HTTP. Forced https
+  # asset URLs then fail in the browser and pages render without CSS/JS.
+  # TLS terminator on a host proxy: set LARAVEL_URL_SCHEMA=https in laravel_deploy/.env
+  URL_SCHEMA: "${LARAVEL_URL_SCHEMA:-http}"
   DB_CONNECTION: mysql
   DB_HOST: db
   DB_PORT: "${DB_PORT:-3306}"

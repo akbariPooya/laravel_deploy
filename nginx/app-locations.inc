@@ -21,6 +21,7 @@ location ~ \.php$ {
     fastcgi_index index.php;
     include fastcgi_params;
     fastcgi_param HTTP_X_FORWARDED_FOR $remote_addr;
+    fastcgi_param HTTP_X_FORWARDED_PROTO $scheme;
     fastcgi_param SCRIPT_FILENAME $document_root$fastcgi_script_name;
     fastcgi_param PATH_INFO $fastcgi_path_info;
     fastcgi_param HTTP_X_REQUEST_ID $request_id;
@@ -29,7 +30,19 @@ location ~ \.php$ {
     fastcgi_read_timeout 60s;
 }
 
-location /storage {
+# Vite build output must be real files. Falling through to index.php returns HTML
+# and browsers refuse to apply it as CSS/JS when nosniff is set.
+location ^~ /build/ {
+    try_files $uri =404;
+    access_log off;
+    expires 1y;
+    add_header Cache-Control "public, immutable";
+    add_header X-Content-Type-Options "nosniff" always;
+    add_header X-Frame-Options "SAMEORIGIN" always;
+    add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+}
+
+location ^~ /storage {
     alias /var/www/storage/app/public;
     try_files $uri $uri/ =404;
     access_log off;

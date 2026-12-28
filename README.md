@@ -216,9 +216,10 @@ make up ENV=prod
 1. رمزهای قوی یکتا برای `DB_PASSWORD`، `DB_ROOT_PASSWORD`، `REDIS_PASSWORD`
 2. همان مقادیر در `.env` لاراول (`DB_HOST=db`، `REDIS_HOST=redis`، `REDIS_PASSWORD=...`)
 3. `APP_DEBUG=false`، `APP_ENV=production` — `APP_KEY` هنگام بیلد image پروداکشن داخل `/var/www/.env` نوشته می‌شود
-4. در صورت SSL داخلی: `APP_URL=https://your-domain`
-5. فقط `docker-compose.yml` (و در صورت نیاز `docker-compose.ssl.yml`) — **بدون** dev override
-6. ترجیحاً پشت reverse proxy: `HTTP_BIND=127.0.0.1`
+4. `LARAVEL_URL_SCHEMA=http` برای `make up ENV=prod` (پیش‌فرض). اگر TLS روی پروکسی host تمام می‌شود: `LARAVEL_URL_SCHEMA=https` و `APP_URL=https://your-domain`
+5. در صورت SSL داخلی: `make up ENV=prod SSL=1` تا اسکیمای URL روی https برود
+6. فقط `docker-compose.yml` (و در صورت نیاز `docker-compose.ssl.yml`) — **بدون** dev override
+7. ترجیحاً پشت reverse proxy: `HTTP_BIND=127.0.0.1`
 
 ### سرویس‌های production
 
@@ -338,6 +339,7 @@ HTTP_PORT=80
 | `HTTP_BIND` | `0.0.0.0` | آدرس bind روی host؛ پشت proxy: `127.0.0.1` |
 | `HTTP_PORT` | `80` (prod) / `8080` (dev) | پورت HTTP |
 | `HTTPS_PORT` | `443` | فقط با `SSL=1` |
+| `LARAVEL_URL_SCHEMA` | `http` | اسکیمای لینک CSS/JS؛ برای `ENV=prod` بدون TLS باید `http` باشد. پشت پروکسی HTTPS مقدار `https` |
 | `DB_PUBLISH_PORT` | `3306` | فقط develop |
 | `REDIS_PUBLISH_PORT` | `6379` | فقط develop |
 | `VITE_PORT` | `5173` | پروفایل `frontend` |
@@ -473,10 +475,10 @@ Multi-stage:
 | Stage | نقش |
 |---|---|
 | `vendor` | ساخت `.env` با `APP_KEY` + `composer install --no-dev` + dump-autoload (با cache) |
-| `frontend` | `npm ci` + `npm run build` (با cache) |
+| `frontend` | `npm ci` + `npm run build` و حذف `public/hot` (با cache) |
 | `php_base` | اکستنشن‌ها + کاربر `app` |
 | `production` | کد + assets + opcache prod + entrypoint |
-| `nginx_production` | Nginx + `public/` + build |
+| `nginx_production` | Nginx + همان `public/` image پروداکشن (شامل `/build`) |
 | `development` | پایه PHP + Composer؛ سورس از bind-mount |
 
 کاربر: `app` (UID/GID از build args).  
@@ -528,7 +530,7 @@ Context بیلد همیشه **ریشهٔ پروژه** است (`..` نسبت به
    REDIS_PASSWORD=...
    QUEUE_CONNECTION=redis
    ```
-4. اگر frontend متفاوت است، در stage `frontend`ی Dockerfile فایل‌های `*.config.js` / اسکریپت build را با پروژه تطبیق دهید.
+4. اگر frontend متفاوت است، stage `frontend` باید `public/build/manifest.json` بسازد؛ خروجی Vite پیش‌فرض همین مسیر است.
 5. اگر پکیج private Composer دارید، در بیلد `COMPOSER_AUTH` / SSH لازم است.
 
 ---
@@ -570,6 +572,25 @@ make up ENV=prod
 ```bash
 SKIP_BUILD=1 make up ENV=prod
 ```
+
+### صفحه HTML بدون CSS/JS (ظاهر خام)
+
+علت رایج در `make up ENV=prod`: مرورگر فایل‌های `/build/*.css` را نمی‌گیرد.
+
+1. داخل image نباید `public/hot` باشد؛ در غیر این صورت `@vite` به `localhost:5173` اشاره می‌کند.
+2. `URL_SCHEMA=https` همراه با باز کردن سایت روی `http://` باعث می‌شود لینک CSS روی پورت 443 برود.
+3. Nginx باید `/build/` را به‌صورت فایل استاتیک بدهد؛ fallback به `index.php` به‌جای CSS صفحه HTML برمی‌گرداند.
+
+روی سرور:
+
+```bash
+make ENV=prod logs s=nginx
+# باید manifest و یک فایل CSS داخل imageی nginx باشد:
+docker compose -f laravel_deploy/docker-compose.yml --env-file laravel_deploy/.env \
+  exec nginx sh -c 'ls /var/www/public/build/manifest.json /var/www/public/build/assets | head'
+```
+
+بعد از اصلاح، image را دوباره بسازید: `make up ENV=prod`.
 
 ### خطای اتصال دیتابیس از لاراول
 

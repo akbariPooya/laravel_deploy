@@ -65,6 +65,7 @@ umask 077
   echo "APP_KEY=${APP_KEY}"
   echo "APP_DEBUG=${APP_DEBUG:-false}"
   echo "APP_URL=${APP_URL:-http://localhost}"
+  echo "URL_SCHEMA=${URL_SCHEMA:-http}"
   echo "APP_LOCALE=${APP_LOCALE:-en}"
   echo "APP_FALLBACK_LOCALE=${APP_FALLBACK_LOCALE:-en}"
   echo "DB_CONNECTION=${DB_CONNECTION:-mysql}"

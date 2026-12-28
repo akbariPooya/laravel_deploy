@@ -28,6 +28,24 @@
 services:
 
   # ----------------------------------------------------------------------------
+  # App / workers: HTTPS URLs after certificates are enabled
+  # ----------------------------------------------------------------------------
+  app:
+    environment:
+      URL_SCHEMA: https
+      APP_URL: "https://${SSL_DOMAIN:?Set SSL_DOMAIN in laravel_deploy/.env}"
+
+  horizon:
+    environment:
+      URL_SCHEMA: https
+      APP_URL: "https://${SSL_DOMAIN:?Set SSL_DOMAIN in laravel_deploy/.env}"
+
+  scheduler:
+    environment:
+      URL_SCHEMA: https
+      APP_URL: "https://${SSL_DOMAIN:?Set SSL_DOMAIN in laravel_deploy/.env}"
+
+  # ----------------------------------------------------------------------------
   # Nginx: Web Server with HTTPS Enabled
   # ----------------------------------------------------------------------------
   nginx:

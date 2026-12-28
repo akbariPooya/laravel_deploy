@@ -97,7 +97,28 @@ ensure_env() {
   else
     printf '\nDEPLOY_DIR=%s\n' "${DEPLOY_DIR}" >> "${ENV_FILE}"
   fi
+  if ! grep -qE '^[[:space:]]*LARAVEL_URL_SCHEMA=' "${ENV_FILE}" 2>/dev/null; then
+    printf '\nLARAVEL_URL_SCHEMA=http\n' >> "${ENV_FILE}"
+  fi
   ensure_deploy_paths
+  ensure_dockerignore
+}
+
+# BuildKit reads laravel_deploy/Dockerfile.dockerignore. Classic builder only
+# reads <project>/.dockerignore, and a missing file copies public/hot into the
+# image so production HTML points CSS/JS at the Vite dev server.
+ensure_dockerignore() {
+  local root_ignore="${PROJECT_ROOT}/.dockerignore"
+  local module_ignore="${DOCKER_DIR}/Dockerfile.dockerignore"
+
+  if [[ ! -f "${module_ignore}" ]]; then
+    return 0
+  fi
+
+  if [[ ! -f "${root_ignore}" ]]; then
+    cp "${module_ignore}" "${root_ignore}"
+    echo "Created ${root_ignore} from ${module_ignore}"
+  fi
 }
 
 # STACK_ENV=dev|prod  SSL=0|1

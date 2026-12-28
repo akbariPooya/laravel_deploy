@@ -38,19 +38,11 @@ RUN --mount=type=cache,target=/tmp/cache \
         --ignore-platform-reqs
 
 COPY . ./
-# COPY app ./app
-# COPY bootstrap ./bootstrap
-# COPY config ./config
-# COPY database ./database
-# COPY lang ./lang
-# COPY routes ./routes
-# COPY resources ./resources
-# COPY public ./public
-# COPY artisan ./
-# COPY .env.example ./
 
 # Host .env is dockerignored, so the baked file with APP_KEY stays in the image.
-RUN mkdir -p \
+# public/hot would force @vite to the dev server (localhost:5173) in production.
+RUN rm -f public/hot \
+    && mkdir -p \
         bootstrap/cache \
         storage/app/public \
         storage/framework/cache/data \
@@ -76,22 +68,16 @@ COPY package.json package-lock.json ./
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
 
-# Copy configs (js, mjs, cjs, ts, json)
-COPY *.config.* tsconfig*.json ./
-
-# Copy all source files that Tailwind / Vite scan for class names
-COPY build ./build
-COPY resources ./resources
-COPY public ./public
-COPY app ./app
-COPY routes ./routes
+# Full project source: Vite configs, Tailwind content paths, fonts, and Blade views.
+COPY . ./
 
 # Copy vendor views if Tailwind scans vendor packages (e.g. pagination, blade icons)
 COPY --from=vendor /app/vendor ./vendor
 
-# Ensure no stale build artifacts exist before building
-RUN rm -rf public/build \
-    && npm run build
+# Drop stale/dev artifacts, then emit a production manifest Nginx and PHP both consume.
+RUN rm -rf public/build public/hot \
+    && npm run build \
+    && test -f public/build/manifest.json
 
 
 ############################################
@@ -130,7 +116,8 @@ RUN chmod +x /usr/local/bin/app-entrypoint
 COPY --from=vendor --chown=app:app /app /var/www
 COPY --from=frontend --chown=app:app /app/public/build /var/www/public/build
 
-RUN mkdir -p \
+RUN rm -f /var/www/public/hot \
+    && mkdir -p \
         storage/app/public \
         storage/framework/cache \
         storage/framework/sessions \
@@ -141,6 +128,7 @@ RUN mkdir -p \
     && chmod -R ug+rwx storage bootstrap/cache \
     && test -f /var/www/.env \
     && grep -Eq '^APP_KEY=base64:.+' /var/www/.env \
+    && test -f /var/www/public/build/manifest.json \
     && chown app:app /var/www/.env \
     && chmod 600 /var/www/.env
 
@@ -167,8 +155,11 @@ COPY ${DEPLOY_DIR}/nginx/http.conf /etc/nginx/conf.d/default.conf
 COPY ${DEPLOY_DIR}/nginx/40-ssl-config.sh /docker-entrypoint.d/40-ssl-config.sh
 RUN chmod +x /docker-entrypoint.d/40-ssl-config.sh
 
-COPY --from=vendor /app/public /var/www/public
-COPY --from=frontend /app/public/build /var/www/public/build
+# Same public tree as the PHP image: vendor public files + the Vite manifest/assets.
+COPY --from=production /var/www/public /var/www/public
+RUN rm -f /var/www/public/hot \
+    && test -f /var/www/public/index.php \
+    && test -f /var/www/public/build/manifest.json
 
 EXPOSE 80 443
 
