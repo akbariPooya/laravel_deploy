@@ -72,6 +72,7 @@ WORKDIR /app
 ENV NODE_OPTIONS=--max-old-space-size=768
 
 COPY package.json package-lock.json ./
+COPY build ./build
 
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
