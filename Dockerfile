@@ -68,21 +68,31 @@ FROM ${NODE_IMAGE} AS frontend
 
 WORKDIR /app
 
-# Cap Node heap so Vite/npm do not OOM small production VPS hosts.
-ENV NODE_OPTIONS=--max-old-space-size=768
+# Allow sufficient memory for Vite/Terser/Rollup chunks (increase to 1536 or 2048 if possible)
+ENV NODE_OPTIONS=--max-old-space-size=1536
 
 COPY package.json package-lock.json ./
-COPY build ./build
 
 RUN --mount=type=cache,target=/root/.npm \
     npm ci --no-audit --no-fund
 
-# Project-specific Vite/Tailwind configs (*.config.js covers vite/postcss/tailwind/admin-*)
-COPY *.config.js ./
+# Copy configs (js, mjs, cjs, ts, json)
+COPY *.config.* tsconfig*.json ./
+
+# Copy all source files that Tailwind / Vite scan for class names
+COPY build ./build
 COPY resources ./resources
 COPY public ./public
+COPY app ./app
+COPY routes ./routes
 
-RUN npm run build
+# Copy vendor views if Tailwind scans vendor packages (e.g. pagination, blade icons)
+COPY --from=vendor /app/vendor ./vendor
+
+# Ensure no stale build artifacts exist before building
+RUN rm -rf public/build \
+    && npm run build
+
 
 ############################################
 # PHP base (Fast pre-built image)
