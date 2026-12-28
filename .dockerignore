@@ -37,6 +37,7 @@ phpunit.result.cache
 
 .env
 .env.*
+!.env.production.example
 !.env.example
 .env.testing
 

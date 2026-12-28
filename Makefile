@@ -39,6 +39,7 @@ help:
 	@echo "  make up                  Start stack (detached, build)"
 	@echo "  make up ENV=prod SSL=1   Production + Let's Encrypt"
 	@echo "  make down                Stop and remove containers"
+	@echo "  make rebuild             Down and Up again"
 	@echo "  make restart             Restart services"
 	@echo "  make ps / logs           Status / follow logs (s=service)"
 	@echo "  make shell               Shell in app container"
@@ -80,6 +81,9 @@ up: ensure-env
 
 down: ensure-env
 	@$(STACK) down
+
+rebuild-prod: ensure-env
+	make down && make up EMV=prod
 
 stop: ensure-env
 	@$(STACK) stop
