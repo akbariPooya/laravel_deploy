@@ -1,11 +1,28 @@
-# Development overrides (bind-mount source, publish DB/Redis, Vite optional)
+# ==============================================================================
+#                    DEVELOPMENT DOCKER COMPOSE OVERRIDES
+# ==============================================================================
+# Extends docker-compose.yml with local-development settings:
+#   - Bind-mounts the project source code for live edits
+#   - Publishes MySQL and Redis ports to the host
+#   - Optionally runs the Vite development server in a container
 #
-#   docker compose -f laravel_deploy/docker-compose.yml -f laravel_deploy/docker-compose.dev.yml --env-file laravel_deploy/.env up -d --build
+# Start the development stack:
+#   docker compose \
+#     -f laravel_deploy/docker-compose.yml \
+#     -f laravel_deploy/docker-compose.dev.yml \
+#     --env-file laravel_deploy/.env \
+#     up -d --build
 #
-# Vite on host (recommended): npm run dev
-# Or: --profile frontend
+# Vite options:
+#   Recommended: Run Vite directly on the host with `npm run dev`.
+#   Alternatively: Start the containerized Vite service with `--profile frontend`.
+# ==============================================================================
 
 services:
+
+  # ----------------------------------------------------------------------------
+  # App: Laravel PHP-FPM Development Service
+  # ----------------------------------------------------------------------------
   app:
     build:
       context: ..
@@ -24,12 +41,20 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes: !override
+      # Mount the Laravel project root so source-code changes are immediately available
       - ../:/var/www
+
+      # Use development-specific PHP-FPM and PHP configuration
       - ./php/www.conf:/usr/local/etc/php-fpm.d/zz-www.conf:ro
       - ./php/php.dev.ini:/usr/local/etc/php/conf.d/zz-app.ini:ro
       - ./php/opcache.dev.ini:/usr/local/etc/php/conf.d/zz-opcache.ini:ro
+
+      # Cache Composer downloads between container runs
       - composer_cache:/tmp/cache
 
+  # ----------------------------------------------------------------------------
+  # Horizon: Development Queue Worker
+  # ----------------------------------------------------------------------------
   horizon:
     image: ${COMPOSE_PROJECT_NAME:-laravel}-app:dev
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
@@ -40,8 +65,12 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes: !override
+      # Share the host project files with the queue worker
       - ../:/var/www
 
+  # ----------------------------------------------------------------------------
+  # Scheduler: Development Scheduled-Task Worker
+  # ----------------------------------------------------------------------------
   scheduler:
     image: ${COMPOSE_PROJECT_NAME:-laravel}-app:dev
     user: "${APP_UID:-1000}:${APP_GID:-1000}"
@@ -52,44 +81,83 @@ services:
       REDIS_HOST: redis
       REDIS_PASSWORD: ${REDIS_PASSWORD}
     volumes: !override
+      # Share the host project files with the scheduler
       - ../:/var/www
 
+  # ----------------------------------------------------------------------------
+  # Nginx: Development Web Server
+  # ----------------------------------------------------------------------------
   nginx:
     image: nginx:1.27-alpine
+
+    # Remove the production Nginx build configuration; use the stock development image
     build: !reset
+
+    # Publish the web server on the configured host interface and port
+    # The default development port is 8080.
     ports: !override
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-8080}:80"
+
     volumes: !override
+      # Serve the project source read-only through Nginx
       - ../:/var/www:ro
+
+      # Load development-specific logging, location, and server configuration
       - ./nginx/00-logging.conf:/etc/nginx/conf.d/00-logging.conf:ro
       - ./nginx/app-locations.inc:/etc/nginx/app-locations.inc:ro
       - ./nginx/nginx.conf:/etc/nginx/conf.d/default.conf:ro
+
+    # Disable the production health check because the development config differs
     healthcheck: !reset
 
+  # ----------------------------------------------------------------------------
+  # Database: Publish MySQL to the Host for Local Tools
+  # ----------------------------------------------------------------------------
   db:
     ports:
+      # Set DB_PUBLISH_PORT in laravel_deploy/.env to change the host-side port
       - "${DB_PUBLISH_PORT:-3306}:3306"
     volumes: !override
+      # Preserve the database between restarts
       - dbdata:/var/lib/mysql
+
+      # Use development-specific MySQL configuration
       - ./mysql/my.dev.cnf:/etc/mysql/conf.d/zz-app.cnf:ro
 
+  # ----------------------------------------------------------------------------
+  # Redis: Publish the Cache/Queue Service to the Host
+  # ----------------------------------------------------------------------------
   redis:
     ports:
+      # Set REDIS_PUBLISH_PORT in laravel_deploy/.env to change the host-side port
       - "${REDIS_PUBLISH_PORT:-6379}:6379"
 
+  # ----------------------------------------------------------------------------
+  # Vite: Optional Containerized Frontend Development Server
+  # ----------------------------------------------------------------------------
   vite:
+    # This service starts only when the `frontend` profile is enabled
     profiles: ["frontend"]
     image: node:20-alpine
     working_dir: /var/www
     command: sh -c "npm ci && npm run dev -- --host 0.0.0.0 --port 5173"
     ports:
+      # Set VITE_PORT in laravel_deploy/.env to change the host-side port
       - "${VITE_PORT:-5173}:5173"
     volumes:
+      # Mount frontend source code and keep node_modules in a separate volume
       - ../:/var/www
       - vite_node_modules:/var/www/node_modules
     networks:
       - frontend
 
+
+# ==============================================================================
+# DEVELOPMENT-ONLY PERSISTENT VOLUMES
+# ==============================================================================
 volumes:
+  # Cache Composer packages between development container runs
   composer_cache:
+
+  # Keep installed Node.js dependencies separate from the host project directory
   vite_node_modules:

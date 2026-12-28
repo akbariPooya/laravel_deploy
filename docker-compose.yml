@@ -1,32 +1,54 @@
-# Production stack (modular: copy this laravel_deploy/ folder into any Laravel project)
+# ==============================================================================
+#                 PRODUCTION STACK (LARAVEL MODULAR DEPLOYMENT)
+# ==============================================================================
+# Overview:
+#   This modular stack can be embedded into any Laravel project root.
+#   All directory context paths assume this file resides in: laravel_deploy/
 #
-#   cp laravel_deploy/.env.example laravel_deploy/.env
-#   docker compose -f laravel_deploy/docker-compose.yml --env-file laravel_deploy/.env up -d --build
+# Quick Start:
+#   1. cp laravel_deploy/.env.example laravel_deploy/.env
+#   2. docker compose -f laravel_deploy/docker-compose.yml --env-file laravel_deploy/.env up -d --build
 #
-# Paths are relative to this file (laravel_deploy/).
-# Put a TLS-terminating reverse proxy in front (recommended). Bind nginx to loopback:
-#   HTTP_BIND=127.0.0.1
+# Recommended Ingress Architecture:
+#   Deploy behind a TLS-terminating reverse proxy (Nginx, Traefik, Caddy, or Cloudflare).
+#   For host-level reverse proxying, bind Nginx strictly to loopback:
+#     HTTP_BIND=127.0.0.1
+# ==============================================================================
 
 name: ${COMPOSE_PROJECT_NAME:-laravel}
 
+# ------------------------------------------------------------------------------
+# REUSABLE YAML ANCHORS (EXTENSIONS)
+# ------------------------------------------------------------------------------
+
+# Common runtime environment variables shared across PHP services
 x-app-env: &app-env
   APP_ENV: production
   APP_DEBUG: "false"
   DB_CONNECTION: mysql
   DB_HOST: db
   DB_PORT: "${DB_PORT:-3306}"
-  # Must match MYSQL_* used to initialize the db volume (from laravel_deploy/.env).
+  # Must match the credentials initialized by the `db` service volume
   DB_DATABASE: "${DB_DATABASE}"
   DB_USERNAME: "${DB_USERNAME}"
   DB_PASSWORD: "${DB_PASSWORD}"
   REDIS_HOST: redis
   REDIS_PASSWORD: "${REDIS_PASSWORD}"
 
+# Hardened security defaults applied to all primary containers
 x-security: &security
   security_opt:
     - no-new-privileges:true
 
+
+# ==============================================================================
+# SERVICE DEFINITIONS
+# ==============================================================================
 services:
+
+  # ----------------------------------------------------------------------------
+  # App: Laravel PHP-FPM Service
+  # ----------------------------------------------------------------------------
   app:
     <<: *security
     build:
@@ -53,7 +75,8 @@ services:
       redis:
         condition: service_healthy
     volumes:
-      # Do NOT mount bootstrap/cache — an empty volume hides packages.php from the image.
+      # Mount application storage for persistence (logs, uploads, session files)
+      # NOTE: Do NOT mount bootstrap/cache — an empty volume obscures packages.php built in image
       - app_storage:/var/www/storage
     networks:
       - frontend
@@ -61,6 +84,9 @@ services:
     expose:
       - "9000"
 
+  # ----------------------------------------------------------------------------
+  # Horizon: Queue Worker Manager
+  # ----------------------------------------------------------------------------
   horizon:
     <<: *security
     image: ${COMPOSE_PROJECT_NAME:-laravel}-app:${APP_IMAGE_TAG:-latest}
@@ -76,6 +102,7 @@ services:
     environment:
       <<: *app-env
     command: ["php", "artisan", "horizon"]
+    # Allow active jobs adequate time to finish gracefully on container shutdown
     stop_grace_period: 60s
     depends_on:
       db:
@@ -89,6 +116,9 @@ services:
     networks:
       - backend
 
+  # ----------------------------------------------------------------------------
+  # Scheduler: Cron Worker (schedule:work)
+  # ----------------------------------------------------------------------------
   scheduler:
     <<: *security
     image: ${COMPOSE_PROJECT_NAME:-laravel}-app:${APP_IMAGE_TAG:-latest}
@@ -116,6 +146,9 @@ services:
     networks:
       - backend
 
+  # ----------------------------------------------------------------------------
+  # Nginx: Web Server & Ingress Proxy
+  # ----------------------------------------------------------------------------
   nginx:
     <<: *security
     build:
@@ -128,6 +161,7 @@ services:
     restart: unless-stopped
     cap_drop:
       - ALL
+    # Essential Linux capabilities required for Nginx process handling and privileged port binding
     cap_add:
       - CHOWN
       - SETGID
@@ -139,6 +173,7 @@ services:
       app:
         condition: service_started
     volumes:
+      # Read-only access to storage for serving public uploaded media directly
       - app_storage:/var/www/storage:ro
     networks:
       - frontend
@@ -149,6 +184,9 @@ services:
       retries: 3
       start_period: 10s
 
+  # ----------------------------------------------------------------------------
+  # Database: MySQL Server
+  # ----------------------------------------------------------------------------
   db:
     <<: *security
     image: mysql:8.4.0
@@ -182,12 +220,15 @@ services:
     networks:
       - backend
 
+  # ----------------------------------------------------------------------------
+  # Cache & Broker: Redis Server
+  # ----------------------------------------------------------------------------
   redis:
     image: redis:7-alpine
     restart: unless-stopped
-    # Password comes only from env (same value for server + healthcheck).
     environment:
       REDIS_PASSWORD: "${REDIS_PASSWORD:?REDIS_PASSWORD must be set for production}"
+    # Command runs with Append-Only File (AOF) persistence enabled and password enforcement
     command:
       [
         "sh",
@@ -209,15 +250,27 @@ services:
     networks:
       - backend
 
+
+# ==============================================================================
+# NETWORK SEGREGATION
+# ==============================================================================
 networks:
-  # nginx ↔ app (FPM). DB/Redis are not on this network.
+  # Public-facing network: connects Nginx (web ingress) to PHP-FPM (app)
   frontend:
     driver: bridge
-  # app / horizon / scheduler ↔ db / redis
+
+  # Isolated private network: connects Laravel workers/app to DB & Redis (hidden from web ingress)
   backend:
     driver: bridge
 
+
+# ==============================================================================
+# PERSISTENT VOLUMES
+# ==============================================================================
 volumes:
+  # MySQL persistent database files (/var/lib/mysql)
   dbdata:
+  # Redis append-only persistence files (/data)
   redisdata:
+  # Shared Laravel writable storage (/var/www/storage)
   app_storage:

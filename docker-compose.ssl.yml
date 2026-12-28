@@ -1,28 +1,55 @@
-# Optional Let's Encrypt SSL (free, auto-renew).
+# ==============================================================================
+#                 OPTIONAL LET'S ENCRYPT SSL / TLS OVERRIDES
+# ==============================================================================
+# Overview:
+#   Enables automated issuance and renewal of free Let's Encrypt SSL/TLS certificates.
+#   Applies an ACME webroot challenge workflow via Certbot alongside Nginx.
 #
-# Requirements in laravel_deploy/.env:
-#   SSL_DOMAIN=example.com
-#   SSL_EMAIL=admin@example.com
+# Prerequisites in laravel_deploy/.env:
+#   SSL_DOMAIN=example.com       # FQDN for the certificate
+#   SSL_EMAIL=admin@example.com   # Contact email for expiry notices
+#
+# Requirements:
+#   - Public DNS A/AAAA records for SSL_DOMAIN must point to this host.
+#   - Ports 80 and 443 must be reachable from the public internet (unblocked by firewall).
 #
 # Usage:
-#   make up ENV=prod SSL=1
-#   docker compose -f laravel_deploy/docker-compose.yml -f laravel_deploy/docker-compose.ssl.yml --env-file laravel_deploy/.env up -d --build
+#   Via Makefile:
+#     make up ENV=prod SSL=1
 #
-# DNS A/AAAA for SSL_DOMAIN must point to this host. Ports 80 and 443 must be reachable.
+#   Via Docker Compose directly:
+#     docker compose \
+#       -f laravel_deploy/docker-compose.yml \
+#       -f laravel_deploy/docker-compose.ssl.yml \
+#       --env-file laravel_deploy/.env \
+#       up -d --build
+# ==============================================================================
 
 services:
+
+  # ----------------------------------------------------------------------------
+  # Nginx: Web Server with HTTPS Enabled
+  # ----------------------------------------------------------------------------
   nginx:
     environment:
+      # Signals internal Nginx entrypoint to load TLS virtual hosts
       SSL_ENABLED: "1"
+      # Enforce mandatory SSL domain definition (aborts deployment if missing)
       SSL_DOMAIN: ${SSL_DOMAIN:?Set SSL_DOMAIN in laravel_deploy/.env}
     ports: !override
+      # HTTP ingress (handles web traffic and ACME HTTP-01 challenges)
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
+      # HTTPS ingress (encrypted TLS traffic)
       - "${HTTP_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
     volumes: !override
+      # Application persistent storage for static/public uploads
       - app_storage:/var/www/storage:ro
+      # Read-only mount of the webroot challenge folder for Certbot verification
       - certbot_www:/var/www/certbot:ro
+      # Read-only mount of issued TLS certificates and keys
       - certbot_certs:/etc/letsencrypt:ro
     healthcheck:
+      # Verifies HTTP availability first; falls back to self-tested HTTPS endpoint
       test:
         [
           "CMD-SHELL",
@@ -33,19 +60,28 @@ services:
       retries: 3
       start_period: 20s
 
+  # ----------------------------------------------------------------------------
+  # Certbot: ACME Certificate Client & Auto-Renewal Daemon
+  # ----------------------------------------------------------------------------
   certbot:
     image: certbot/certbot:v2.11.0
     restart: unless-stopped
     security_opt:
       - no-new-privileges:true
     environment:
+      # Domain name and contact email required by Let's Encrypt
       SSL_DOMAIN: ${SSL_DOMAIN:?Set SSL_DOMAIN in laravel_deploy/.env}
       SSL_EMAIL: ${SSL_EMAIL:?Set SSL_EMAIL in laravel_deploy/.env}
+      # Use staging environment (1) to prevent rate limits during testing
       SSL_STAGING: ${SSL_STAGING:-0}
+      # Target path for HTTP-01 challenge file placement
       SSL_WEBROOT: /var/www/certbot
     volumes:
+      # Writable mount for ACME verification tokens
       - certbot_www:/var/www/certbot
+      # Writable mount where active and archive certificates are saved
       - certbot_certs:/etc/letsencrypt
+      # Certificate check and periodic renewal polling script
       - ./scripts/certbot-loop.sh:/certbot-loop.sh:ro
     entrypoint: ["/bin/sh", "/certbot-loop.sh"]
     depends_on:
@@ -54,6 +90,12 @@ services:
     networks:
       - frontend
 
+
+# ==============================================================================
+# PERSISTENT VOLUMES (SSL / TLS STORAGE)
+# ==============================================================================
 volumes:
+  # ACME HTTP-01 challenge directory shared between Certbot (write) and Nginx (read)
   certbot_www:
+  # Live Let's Encrypt certificates shared between Certbot (write) and Nginx (read)
   certbot_certs:
