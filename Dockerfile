@@ -80,7 +80,7 @@ RUN --mount=type=cache,target=/root/.npm \
 COPY *.config.* tsconfig*.json ./
 
 # Copy all source files that Tailwind / Vite scan for class names
-COPY build ./build
+#COPY build ./build
 COPY resources ./resources
 COPY public ./public
 COPY app ./app
@@ -159,7 +159,7 @@ ARG DEPLOY_DIR=laravel_deploy
 
 RUN mkdir -p /var/www/certbot /etc/nginx/templates
 
-COPY ${DEPLOY_DIR}/nginx/00-logging.conf /etc/nginx/conf.d/00-logging.conf
+#COPY ${DEPLOY_DIR}/nginx/00-logging.conf /etc/nginx/conf.d/00-logging.conf
 COPY ${DEPLOY_DIR}/nginx/app-locations.inc /etc/nginx/app-locations.inc
 COPY ${DEPLOY_DIR}/nginx/http.conf /etc/nginx/templates/http.conf
 COPY ${DEPLOY_DIR}/nginx/ssl.conf /etc/nginx/templates/ssl.conf
